@@ -9,6 +9,7 @@
 - 登录：`dispatcher` / `coffroast`；`observer` / `coffroast`
 - 禁同骨：渥堆/F0/扣留匣/放行证/轧染/切向/波美
 - 15 切口：`题库/coffroast_15切口规划_20261204.md`
+- CR-巴拿马-15 静置闸：出豆冷却计时未满禁止再检色；再检色只入 `cup_recheck` 单轨账，正式 `cup_color` 零增；拒因停杯测条，杯测间隔灯未满不涂绿，冷却间隔条与杯测详情同源核对。
 
 ```powershell
 cd claude-workspace/scripts

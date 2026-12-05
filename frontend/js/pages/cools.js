@@ -7,6 +7,19 @@
     CF.renderTable(document.getElementById("data-table"), rows.items || [], ["id", "status", "note"]);
     const sum = await CF.get(api + "/summary");
     document.getElementById("summary-box").textContent = JSON.stringify(sum, null, 2);
+    await refreshInterval();
+  }
+  async function refreshInterval() {
+    const box = document.getElementById("interval-board");
+    if (!box) return;
+    const board = await CF.get(api + "/interval");
+    const items = board.items || [];
+    if (!items.length) { box.textContent = "暂无冷却记录"; return; }
+    box.innerHTML = items.map(r => {
+      const cls = r.light === "ok" ? "ok" : "warn";
+      return `<div><span class="chip ${cls}">${r.state}</span> ${r.batch_no} · ` +
+        `间隔灯=${r.light} · 可再检=${r.can_recheck ? "是" : "否"} · 到期=${r.rest_ready_at || "未设"}</div>`;
+    }).join("");
   }
   function bind() {
     CF.wireChrome();

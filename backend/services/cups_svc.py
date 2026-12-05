@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from db import audit, connect, now_iso
+import sqlite3
 
 
 def list_items(limit: int = 200) -> list[dict[str, Any]]:
@@ -91,14 +92,133 @@ def summarize() -> dict[str, Any]:
     return {"title": "色泽杯测", "total": len(rows), "by_status": by}
 
 
-def page_bundle() -> dict[str, Any]:
-    return {
+def page_bundle(ref: str = "") -> dict[str, Any]:
+    bundle = {
         "service": "cups_svc.py",
         "title": "色泽杯测",
         "table": "cup_color",
         "summary": summarize(),
         "note": "色泽杯测写口只服务本工序；下游可读须走 roast_gate 联读。",
         "key_field": "cup_no",
+        "rejections": _rejections(ref),
+    }
+    if ref:
+        detail = interval_detail(ref)
+        bundle["interval"] = detail["interval"]
+        bundle["can_recheck"] = detail["can_recheck"]
+        bundle["already"] = detail["already"]
+    return bundle
+
+
+# —— CR-巴拿马-15 再检色：静置闸、单轨账、拒因停杯测条 ——
+
+def _recheck_rows(batch_no: str, decision: str | None = None) -> list[dict[str, Any]]:
+    sql = "SELECT * FROM cup_recheck WHERE batch_no=?"
+    args: list[Any] = [batch_no]
+    if decision:
+        sql += " AND decision=?"
+        args.append(decision)
+    sql += " ORDER BY id ASC"
+    with connect() as conn:
+        rows = conn.execute(sql, args).fetchall()
+    return [dict(r) for r in rows]
+
+
+def list_accepted(batch_no: str = "") -> list[dict[str, Any]]:
+    """已再检受理轨（单轨）：formal 色泽账册之外，绝不写入 cup_color。"""
+    if not batch_no:
+        with connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM cup_recheck WHERE decision='受理' ORDER BY id ASC"
+            ).fetchall()
+        return [dict(r) for r in rows]
+    return _recheck_rows(batch_no, "受理")
+
+
+def _rejections(batch_no: str = "") -> list[dict[str, Any]]:
+    if not batch_no:
+        with connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM cup_recheck WHERE decision='拒绝' ORDER BY id DESC LIMIT 50"
+            ).fetchall()
+        return [dict(r) for r in rows]
+    return _recheck_rows(batch_no, "拒绝")
+
+
+def list_rejections(batch_no: str = "") -> list[dict[str, Any]]:
+    return _rejections(batch_no)
+
+
+def _record(batch_no: str, cup_no: str, agtron: Any, decision: str, reason: str, actor: str) -> dict[str, Any]:
+    from services.policy import validate_decision
+    validate_decision(decision)
+    now = now_iso()
+    with connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO cup_recheck(batch_no, cup_no, agtron, decision, reason, actor, created_at, updated_at)"
+            " VALUES (?,?,?,?,?,?,?,?)",
+            (batch_no, cup_no or "", float(agtron) if agtron not in (None, "") else None,
+             decision, reason or "", actor or "system", now, now),
+        )
+        conn.commit()
+        row_id = int(cur.lastrowid)
+    audit("cup_recheck", row_id, decision, reason or decision, actor)
+    with connect() as conn:
+        r = conn.execute("SELECT * FROM cup_recheck WHERE id=?", (row_id,)).fetchone()
+    return dict(r) if r else {}
+
+
+def _reject(batch_no: str, cup_no: str, agtron: Any, reason: str, actor: str) -> None:
+    """拒因停在杯测条：拒绝也入账（decision=拒绝），但绝不写 cup_color。"""
+    _record(batch_no, cup_no, agtron, "拒绝", reason, actor)
+    raise ValueError(reason)
+
+
+def recheck(payload: dict[str, Any], actor: str) -> dict[str, Any]:
+    """再检色：先钉静置满键，未满即拒；满则单轨受理，正式色泽零增。"""
+    from services.cools_svc import interval_state
+    from services.policy import validate_recheck
+
+    data = dict(payload or {})
+    batch_no = str(data.get("batch_no") or "").strip()
+    cup_no = str(data.get("cup_no") or "").strip()
+    agtron = data.get("agtron")
+    if not batch_no:
+        raise ValueError("batch_no不能为空")
+    if agtron in (None, ""):
+        raise ValueError("agtron不能为空")
+
+    state = interval_state(batch_no)
+    if not state["found"]:
+        _reject(batch_no, cup_no, agtron, "无出豆冷却记录，须先落冷却再检色", actor)
+    if not state["ready"]:
+        _reject(batch_no, cup_no, agtron, "静置未满，禁止再检色", actor)
+
+    # 静置已满：单轨受理；唯一索引兜底并发双写
+    try:
+        row = _record(batch_no, cup_no, agtron, "受理", "静置已满，再检色受理", actor)
+    except sqlite3.IntegrityError:
+        _reject(batch_no, cup_no, agtron, "同窗已再检，禁止叠双份色泽行", actor)
+    return row
+
+
+def interval_detail(batch_no: str) -> dict[str, Any]:
+    """色泽杯测详情：拆开『静置不足』与『已再检』两读，供杯测列表对冷却条。"""
+    from services.cools_svc import interval_state
+
+    interval = interval_state(batch_no)
+    accepted = list_accepted(batch_no)
+    rejected = list_rejections(batch_no)
+    insufficient = [r for r in rejected if "静置未满" in str(r.get("reason") or "")]
+    live_insufficient = 1 if interval["found"] and not interval["ready"] else 0
+    return {
+        "batch_no": batch_no,
+        "interval": interval,
+        "can_recheck": interval["can_recheck"] and not accepted,
+        "already": accepted,
+        "rejections": rejected,
+        # 拆开两读：不足 = 现行间隔态未满 + 已落拒因；已再检 = 受理轨
+        "read_ref": {"insufficient": live_insufficient + len(insufficient), "already": len(accepted)},
     }
 
 

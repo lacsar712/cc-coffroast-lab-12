@@ -129,6 +129,46 @@ def handle(method: str, path: str, body: dict | None, cookies: dict, headers: di
             return json_bytes({"error": "未登录"}, 401) + (None, None, None)
         return json_bytes(gate.board()) + (None, None, None)
 
+    if method == "GET" and path == "/api/cools/interval":
+        try:
+            require_login(req)
+        except PermissionError:
+            return json_bytes({"error": "未登录"}, 401) + (None, None, None)
+        from services import cools_svc
+        ref = req.query.get("batch_no") or req.query.get("ref") or ""
+        if ref:
+            return json_bytes(cools_svc.interval_state(ref)) + (None, None, None)
+        return json_bytes(cools_svc.interval_board()) + (None, None, None)
+    if method == "GET" and path == "/api/cups/interval":
+        try:
+            require_login(req)
+        except PermissionError:
+            return json_bytes({"error": "未登录"}, 401) + (None, None, None)
+        from services import cups_svc
+        ref = req.query.get("batch_no") or req.query.get("ref") or ""
+        if not ref:
+            return json_bytes({"error": "batch_no不能为空"}, 400) + (None, None, None)
+        return json_bytes(cups_svc.interval_detail(ref)) + (None, None, None)
+    if method == "GET" and path == "/api/cups/rejections":
+        try:
+            require_login(req)
+        except PermissionError:
+            return json_bytes({"error": "未登录"}, 401) + (None, None, None)
+        from services import cups_svc
+        ref = req.query.get("batch_no") or req.query.get("ref") or ""
+        return json_bytes({"items": cups_svc.list_rejections(ref)}) + (None, None, None)
+    if method == "POST" and path == "/api/cups/recheck":
+        try:
+            u = require_write(req)
+        except PermissionError as e:
+            return json_bytes({"error": str(e)}, 403) + (None, None, None)
+        from services import cups_svc
+        try:
+            row = cups_svc.recheck(body or {}, u["username"])
+        except ValueError as e:
+            return json_bytes({"error": str(e)}, 400) + (None, None, None)
+        return json_bytes({"recheck": row}) + (None, None, None)
+
     from services import API_MAP
     for slug, modname in API_MAP.items():
         base = f"/api/{slug}"

@@ -21,6 +21,31 @@ def validate_status(table: str, status: str) -> None:
         raise ValueError(f"状态不允许: {status}")
 
 
+# —— CR-巴拿马-15 静置闸（跨 cups_svc / cools_svc 共用，杜绝假绿）——
+RECHECK_DECISIONS = frozenset({'受理', '拒绝'})
+
+
+def rest_gate_state(rest_ready: bool) -> str:
+    """静置闸态：只有计时已满才可显示为已满，否则一律未满。"""
+    return '静置已满' if rest_ready else '静置未满'
+
+
+def rest_allows_recheck(rest_ready: bool) -> bool:
+    """间隔灯/再检位唯一判据；未满绝不可涂绿。"""
+    return bool(rest_ready)
+
+
+def validate_recheck(rest_ready: bool) -> None:
+    """静置未满禁止再检色；拒因文案固定，供杯测条与冷却详情复用。"""
+    if not rest_ready:
+        raise ValueError("静置未满，禁止再检色")
+
+
+def validate_decision(decision: str) -> None:
+    if decision not in RECHECK_DECISIONS:
+        raise ValueError(f"再检判定不允许: {decision}")
+
+
 def transition_note(table: str, old: str, new: str) -> str:
     return f"{table} {old} -> {new}"
 

@@ -26,6 +26,7 @@
         <label>cool_no<input name="cool_no" type="text" required /></label>
         <label>batch_no<input name="batch_no" type="text" required /></label>
         <label>exit_c<input name="exit_c" type="number" required /></label>
+        <label>rest_ready_at<input name="rest_ready_at" type="text" placeholder="静置到期 ISO 时刻" /></label>
         <label>status<input name="status" type="text" required /></label>
         <label>note<input name="note" type="text" /></label>
         <button type="submit" data-write-only>提交写入</button>
@@ -34,6 +35,10 @@
     <section class="card">
       <h2>工序汇总</h2>
       <pre id="summary-box" class="mono"></pre>
+    </section>
+    <section class="card">
+      <h2>冷却间隔条</h2>
+      <div id="interval-board" class="muted">加载中…</div>
     </section>
     <section class="card">
       <h2>联读</h2>

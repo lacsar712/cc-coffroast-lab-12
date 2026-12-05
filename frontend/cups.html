@@ -32,6 +32,25 @@
       </form>
     </section>
     <section class="card">
+      <h2>再检色 · 静置闸</h2>
+      <form id="recheck-form" class="grid-form" data-write-only>
+        <label>batch_no<input name="batch_no" type="text" required /></label>
+        <label>cup_no<input name="cup_no" type="text" /></label>
+        <label>agtron<input name="agtron" type="number" required /></label>
+        <button type="submit" data-write-only>再检色</button>
+      </form>
+      <p class="muted">静置未满禁止再检色；未满拒因停杯测条，正式色泽零增。</p>
+      <div id="interval-detail" class="muted"></div>
+    </section>
+    <section class="card">
+      <h2>杯测条 · 拒因</h2>
+      <div class="row">
+        <label>批号<input id="rejections-ref" placeholder="批号" /></label>
+        <button type="button" id="btn-rejections">读杯测条</button>
+      </div>
+      <div id="rejections-box" class="muted">加载中…</div>
+    </section>
+    <section class="card">
       <h2>工序汇总</h2>
       <pre id="summary-box" class="mono"></pre>
     </section>

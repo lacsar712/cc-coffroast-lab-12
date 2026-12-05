@@ -58,12 +58,26 @@ CREATE TABLE IF NOT EXISTS bean_cool(
   cool_no TEXT NOT NULL,
   batch_no TEXT NOT NULL,
   exit_c REAL NOT NULL,
+  rest_ready_at TEXT,
   status TEXT NOT NULL,
   note TEXT,
   actor TEXT,
   created_at TEXT,
   updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS cup_recheck(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  batch_no TEXT NOT NULL,
+  cup_no TEXT,
+  agtron REAL,
+  decision TEXT NOT NULL,
+  reason TEXT,
+  actor TEXT,
+  created_at TEXT,
+  updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_cup_recheck_accepted
+  ON cup_recheck(batch_no) WHERE decision='受理';
 CREATE TABLE IF NOT EXISTS cup_color(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   cup_no TEXT NOT NULL,
@@ -124,7 +138,26 @@ def connect() -> sqlite3.Connection:
 def ensure_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
+        _migrate(conn)
         conn.commit()
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """旧库补列/补表：静置闸切口不靠重建库。"""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(bean_cool)").fetchall()}
+    if "rest_ready_at" not in cols:
+        conn.execute("ALTER TABLE bean_cool ADD COLUMN rest_ready_at TEXT")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS cup_recheck("
+        " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " batch_no TEXT NOT NULL, cup_no TEXT, agtron REAL,"
+        " decision TEXT NOT NULL, reason TEXT, actor TEXT,"
+        " created_at TEXT, updated_at TEXT)"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_cup_recheck_accepted"
+        " ON cup_recheck(batch_no) WHERE decision='受理'"
+    )
 
 
 def audit(table: str, row_id: int, action: str, detail: str, actor: str) -> None:

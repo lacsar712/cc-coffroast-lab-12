@@ -5,6 +5,29 @@ from __future__ import annotations
 from typing import Any
 
 from db import audit, connect, now_iso
+from datetime import datetime
+
+
+def _now_dt() -> datetime:
+    return datetime.now().astimezone()
+
+
+def _parse_dt(value: Any) -> datetime | None:
+    if value in (None, ""):
+        return None
+    try:
+        return datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+
+
+def _norm_rest_ready_at(value: Any) -> str:
+    """静置到期时刻规范化：显式给则校验格式；缺省留空（视为未满，禁再检）。"""
+    if value in (None, ""):
+        return ""
+    if _parse_dt(value) is None:
+        raise ValueError("rest_ready_at格式无效")
+    return str(value).strip()
 
 
 def list_items(limit: int = 200) -> list[dict[str, Any]]:
@@ -33,10 +56,11 @@ def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     if data.get("status") in (None, ""):
         raise ValueError("status不能为空")
     data["exit_c"] = float(data["exit_c"])
+    data["rest_ready_at"] = _norm_rest_ready_at(data.get("rest_ready_at"))
     data["created_at"] = now_iso()
     data["updated_at"] = now_iso()
     data["actor"] = actor or data.get("actor") or "system"
-    cols = ['cool_no', 'batch_no', 'exit_c', 'status', 'note', 'actor', 'created_at', 'updated_at']
+    cols = ['cool_no', 'batch_no', 'exit_c', 'rest_ready_at', 'status', 'note', 'actor', 'created_at', 'updated_at']
     values = [data.get(c) for c in cols]
     ph = ", ".join("?" for _ in cols)
     with connect() as conn:
@@ -100,6 +124,54 @@ def page_bundle() -> dict[str, Any]:
         "note": "出豆冷却写口只服务本工序；下游可读须走 roast_gate 联读。",
         "key_field": "cool_no",
     }
+
+
+def _latest_cool(batch_no: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        r = conn.execute(
+            "SELECT * FROM bean_cool WHERE batch_no=? ORDER BY id DESC LIMIT 1",
+            (batch_no,),
+        ).fetchone()
+    return dict(r) if r else None
+
+
+def interval_state(batch_no: str) -> dict[str, Any]:
+    """出豆冷却间隔态：唯一判据，灯色/可再检位都由此出。"""
+    from services.policy import rest_allows_recheck, rest_gate_state
+
+    row = _latest_cool(batch_no)
+    if not row:
+        return {
+            "batch_no": batch_no,
+            "found": False,
+            "ready": False,
+            "state": "无冷却记录",
+            "light": "warn",
+            "can_recheck": False,
+            "rest_ready_at": "",
+        }
+    ready_at = _parse_dt(row.get("rest_ready_at"))
+    ready = ready_at is not None and ready_at <= _now_dt()
+    return {
+        "batch_no": batch_no,
+        "found": True,
+        "ready": ready,
+        "state": rest_gate_state(ready),
+        "light": "ok" if rest_allows_recheck(ready) else "warn",
+        "can_recheck": rest_allows_recheck(ready),
+        "rest_ready_at": str(row.get("rest_ready_at") or ""),
+        "cool_no": row.get("cool_no"),
+    }
+
+
+def interval_board() -> dict[str, Any]:
+    """冷却间隔条：逐批汇总间隔灯，杯测详情据此核对。"""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT batch_no FROM bean_cool GROUP BY batch_no ORDER BY MAX(id) DESC"
+        ).fetchall()
+    items = [interval_state(row["batch_no"]) for row in rows]
+    return {"title": "出豆冷却间隔条", "count": len(items), "items": items}
 
 
 def coffroast_check_01() -> str:
